@@ -667,3 +667,4 @@ html[data-theme="preto"] .auth-wrap{background:linear-gradient(160deg,#1b1d2b,#1
 .modal .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0}
 .modal .row .field{margin:0 0 12px}
 @media(max-width:520px){.modal .row{grid-template-columns:1fr}.modal .row .field{margin:0 0 12px}}
+

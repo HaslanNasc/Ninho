@@ -594,35 +594,53 @@ const CART_KEY='ninho_cart';
 const cartLoad=()=>{ try{ return JSON.parse(localStorage.getItem(CART_KEY)||'[]'); }catch(e){ return []; } };
 const cartSave=c=>localStorage.setItem(CART_KEY,JSON.stringify(c));
 let INV_TAB='inventario';
-function invForm(row){ openForm(row?'Editar item':'Novo item de mercado',[
-  {name:'name',label:'Produto',required:true,half:true},
-  {name:'category',label:'Categoria',type:'select',options:MKT_CATS,half:true},
-  {name:'qty',label:'Quantidade atual',num:true,type:'number',half:true},
-  {name:'unit',label:'Unidade',type:'select',options:UNITS,half:true},
-  {name:'qty_min',label:'Quantidade m\u00ednima',num:true,type:'number',half:true},
-  {name:'qty_buy',label:'Comprar (qtd)',num:true,type:'number',half:true},
-  {name:'status',label:'Estado',type:'select',options:INV_ST},
-  {name:'note',label:'Observa\u00e7\u00e3o',type:'textarea'}], row||{unit:'un',status:'disponivel',qty:0,qty_min:0},
-  async out=>{ if(row) await DB.update('inventory_items',row.id,out); else await DB.insert('inventory_items',out); go('inventory'); }); }
+let INV_PET='';
+async function invForm(row, preset){
+  let pets=[]; try{ pets=await getAll('pets'); }catch(e){}
+  const petOpts=[{v:'',l:'Casa (nenhum)'}].concat(pets.map(p=>({v:p.id,l:'\ud83d\udc3e '+p.name})));
+  openForm(row?'Editar item':'Novo item de mercado',[
+    {name:'name',label:'Produto',required:true,half:true},
+    {name:'pet_id',label:'Do pet (ou da casa)',type:'select',options:petOpts,half:true},
+    {name:'category',label:'Categoria',type:'select',options:MKT_CATS,half:true},
+    {name:'qty',label:'Quantidade atual',num:true,type:'number',half:true},
+    {name:'unit',label:'Unidade',type:'select',options:UNITS,half:true},
+    {name:'qty_min',label:'Quantidade m\u00ednima',num:true,type:'number',half:true},
+    {name:'qty_buy',label:'Comprar (qtd)',num:true,type:'number',half:true},
+    {name:'status',label:'Estado',type:'select',options:INV_ST},
+    {name:'note',label:'Observa\u00e7\u00e3o',type:'textarea'}],
+    row?{...row,pet_id:row.pet_id||''}:{unit:'un',status:'disponivel',qty:0,qty_min:0,pet_id:((preset&&preset.pet_id)||'')},
+    async out=>{ if(!out.pet_id) out.pet_id=null;
+      if(row) await DB.update('inventory_items',row.id,out); else await DB.insert('inventory_items',out);
+      go((preset&&preset.ret)||'inventory'); });
+}
 SCREENS.inventory = async m => {
   let inv=await getAll('inventory_items');
+  let pets=[]; try{ pets=await getAll('pets'); }catch(e){}
+  const petName=id=>{ const p=pets.find(x=>x.id===id); return p?p.name:''; };
   const tabsBar=`<div class="filters">
     <button class="btn ${INV_TAB==='inventario'?'primary':''}" data-it="inventario">\ud83d\udce6 Invent\u00e1rio</button>
     <button class="btn ${INV_TAB==='mercado'?'primary':''}" data-it="mercado">\ud83d\uded2 Mercado</button></div>`;
-  if(INV_TAB==='mercado'){ mercadoTab(m,inv,tabsBar); return; }
+  if(INV_TAB==='mercado'){ mercadoTab(m,inv,tabsBar,pets); return; }
+  if(INV_PET&&INV_PET!=='casa'&&!pets.find(p=>p.id===INV_PET)) INV_PET='';
+  const pool=inv.filter(i=>INV_PET===''?true:(INV_PET==='casa'? !i.pet_id : i.pet_id===INV_PET));
   const rank={acabou:0,baixo:1,disponivel:2,comprado:3};
-  inv.sort((a,b)=>(rank[a.status]??9)-(rank[b.status]??9));
+  pool.sort((a,b)=>(rank[a.status]??9)-(rank[b.status]??9));
   const stC={acabou:'late',baixo:'pend',comprado:'ok',disponivel:''};
+  const chips=`<div class="filters"><button class="btn small ${INV_PET===''?'primary':'pale'}" data-pf="">Todos</button>
+    <button class="btn small ${INV_PET==='casa'?'primary':'pale'}" data-pf="casa">\ud83c\udfe0 Casa</button>`+
+    pets.map(p=>`<button class="btn small ${INV_PET===p.id?'primary':'pale'}" data-pf="${p.id}">\ud83d\udc3e ${esc(p.name)}</button>`).join('')+`</div>`;
   m.innerHTML=head('Invent\u00e1rio / mercado','O que tem em casa e o que est\u00e1 acabando.',
-    `<button class="btn primary" id="add">+ Novo item</button>`)+tabsBar+
+    `<button class="btn primary" id="add">+ Novo item</button>`)+tabsBar+chips+
     `<div class="filters"><input id="q" placeholder="Buscar item\u2026"></div>`+
-    (inv.length?`<div class="list" id="ilist">`+inv.map(i=>`<div class="item" data-nm="${esc((i.name||'').toLowerCase())}"><div class="mn"><div class="nm">${esc(i.name)} <span class="chip ${stC[i.status]||''}">${(INV_ST.find(s=>s.v===i.status)||{}).l||i.status}</span></div>
-      <div class="mt">${i.qty} ${esc(i.unit)} ${i.qty_min?'\u00b7 m\u00edn '+i.qty_min:''} ${i.qty_buy?'\u00b7 comprar '+i.qty_buy:''} ${esc(i.category||'')}</div>
-      <span class="mt">atualizado por ${esc(memberName(i.updated_by||i.created_by))}</span></div>
-      <div class="rt"><div class="rowbtns">${i.status!=='comprado'?`<button class="btn small green" data-buy="${i.id}">Comprei</button>`:''}<button class="btn small" data-ed="${i.id}">Editar</button><button class="btn small red" data-del="${i.id}">Excluir</button></div></div></div>`).join('')+`</div>`
-      :emptyState('\ud83e\uddfa','Mercado vazio','Adicione o que costuma faltar em casa.','Adicionar item',()=>invForm()));
+    (pool.length?`<div class="list" id="ilist">`+pool.map(i=>`<div class="s-card" data-nm="${esc((i.name||'').toLowerCase())}">
+      <div class="sc-title">${esc(i.name)}</div>
+      <div class="sc-tags"><span class="chip ${stC[i.status]||''}">${(INV_ST.find(s=>s.v===i.status)||{}).l||i.status}</span>${i.pet_id?`<span class="chip sh">\ud83d\udc3e ${esc(petName(i.pet_id))}</span>`:''}${i.category?`<span class="chip">${esc(i.category)}</span>`:''}</div>
+      <div class="sc-foot">${i.qty} ${esc(i.unit)}${i.qty_min?' \u00b7 m\u00edn '+i.qty_min:''}${i.qty_buy?' \u00b7 comprar '+i.qty_buy:''} \u00b7 por ${esc(memberName(i.updated_by||i.created_by))}</div>
+      <div class="sc-actions">${i.status!=='comprado'?`<button class="btn small green" data-buy="${i.id}">Comprei</button>`:''}<button class="btn small" data-ed="${i.id}">Editar</button><button class="btn small red" data-del="${i.id}">Excluir</button></div></div>`).join('')+`</div>`
+      :emptyState('\ud83e\uddfa','Nada aqui ainda','Adicione o que costuma faltar em casa ou do pet.','Adicionar item',()=>invForm()));
   wireHead(); const ab=$('#add'); if(ab) ab.onclick=()=>invForm();
   m.querySelectorAll('[data-it]').forEach(b=>b.onclick=()=>{INV_TAB=b.dataset.it;go('inventory');});
+  m.querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{INV_PET=b.dataset.pf;go('inventory');});
   const q=$('#q'); if(q) q.oninput=()=>{const v=q.value.toLowerCase(); m.querySelectorAll('#ilist .item').forEach(it=>it.style.display=it.dataset.nm.includes(v)?'':'none');};
   m.querySelectorAll('[data-buy]').forEach(b=>b.onclick=async()=>{await DB.update('inventory_items',b.dataset.buy,{status:'comprado'});go('inventory');});
   m.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>invForm(inv.find(i=>i.id===b.dataset.ed)));
@@ -635,10 +653,21 @@ function cartAdd(preset){ openForm('Adicionar ao mercado',[
   {name:'category',label:'Categoria',type:'select',options:MKT_CATS,half:true},
   {name:'qty',label:'Quantidade',type:'number',num:true,def:1,half:true},
   {name:'price_cents',label:'Pre\u00e7o por unidade (R$)',money:true,half:true}], preset||{qty:1,category:'Aliment\u00edcio'},
-  async out=>{ const c=cartLoad(); c.push({name:out.name,category:out.category,qty:Number(out.qty)||1,price_cents:Number(out.price_cents)||0}); cartSave(c); go('inventory'); }); }
-function mercadoTab(m,inv,tabsBar){
+  async out=>{ const c=cartLoad(); c.push({name:out.name,category:out.category,qty:Number(out.qty)||1,price_cents:Number(out.price_cents)||0,inv_id:(preset&&preset.inv_id)||null}); cartSave(c); go('inventory'); }); }
+function mercadoTab(m,inv,tabsBar,pets){
+  pets=pets||[];
   const cart=cartLoad();
   const total=cart.reduce((s,i)=>s+Number(i.price_cents||0)*Number(i.qty||1),0);
+  const petTot=cart.filter(i=>i.inv_id).reduce((s,i)=>s+Number(i.price_cents||0)*Number(i.qty||1),0);
+  const petName=id=>{ const p=pets.find(x=>x.id===id); return p?p.name:''; };
+  const petInv=inv.filter(i=>i.pet_id).sort((a,b)=>String(a.pet_id).localeCompare(String(b.pet_id)));
+  const stC={acabou:'late',baixo:'pend',comprado:'ok',disponivel:''};
+  const petSection=petInv.length?`<div class="panel"><h3>\ud83d\udc3e Itens dos pets</h3><div class="list">`+
+    petInv.map(i=>`<div class="item"><div class="mn"><div class="nm">${esc(i.name)} <span class="chip ${stC[i.status]||''}">${(INV_ST.find(s=>s.v===i.status)||{}).l||i.status}</span></div>
+      <div class="mt">${esc(petName(i.pet_id))} \u00b7 ${i.qty} ${esc(i.unit)}${i.qty_min?' \u00b7 m\u00edn '+i.qty_min:''}</div></div>
+      <div class="rt"><button class="btn small pale" data-sp="${i.id}">+ Comprar</button></div></div>`).join('')+`</div>`+
+    (petTot>0?`<div class="sc-foot" style="margin-top:10px">No carrinho, dos pets: <b>${cents(petTot)}</b></div>`:'')+`</div>`
+    :'';
   const faltando=inv.filter(i=>i.status==='baixo'||i.status==='acabou');
   const sugg=faltando.length?`<div class="panel"><h3>Est\u00e1 faltando em casa</h3><div class="rowbtns">`+
     faltando.map(i=>`<button class="btn small pale" data-sg="${esc(i.name)}|${esc(i.category||'')}">+ ${esc(i.name)}</button>`).join('')+`</div></div>`:'';
@@ -647,19 +676,21 @@ function mercadoTab(m,inv,tabsBar){
       <div class="rt"><span class="amount">${cents(Number(i.price_cents)*Number(i.qty))}</span><div class="rowbtns"><button class="btn small red" data-rm="${ix}">x</button></div></div></div>`).join('')+`</div>`
     :'<p class="subtitle">Lista vazia. Toque em \u201c+ Item\u201d para come\u00e7ar.</p>';
   m.innerHTML=head('Mercado','Some os valores enquanto faz a compra.',
-    `<button class="btn primary" id="cadd">+ Item</button>`)+tabsBar+sugg+
+    `<button class="btn primary" id="cadd">+ Item</button>`)+tabsBar+sugg+petSection+
     `<div class="panel"><h3>Carrinho <span class="amount">${cents(total)}</span></h3>${lines}
      <div class="rowbtns" style="margin-top:12px"><button class="btn green" id="cfin">Finalizar e salvar</button><button class="btn red" id="cclr">Limpar lista</button></div></div>`;
   wireHead();
   m.querySelectorAll('[data-it]').forEach(b=>b.onclick=()=>{INV_TAB=b.dataset.it;go('inventory');});
   const cb=$('#cadd'); if(cb) cb.onclick=()=>cartAdd();
   m.querySelectorAll('[data-sg]').forEach(b=>b.onclick=()=>{const [nm,cat]=b.dataset.sg.split('|');cartAdd({name:nm,category:cat||'Aliment\u00edcio',qty:1});});
+  m.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{ const it=inv.find(x=>x.id===b.dataset.sp); cartAdd({name:it.name,category:it.category||'Pet',qty:Number(it.qty_buy)||1,inv_id:it.id}); });
   m.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{const c=cartLoad();c.splice(Number(b.dataset.rm),1);cartSave(c);go('inventory');});
   const clr=$('#cclr'); if(clr) clr.onclick=()=>confirmBox('Limpar toda a lista de mercado?',()=>{cartSave([]);go('inventory');});
   const fin=$('#cfin'); if(fin) fin.onclick=()=>{ const c=cartLoad(); if(!c.length){toast('Lista vazia.');return;}
     const tot=c.reduce((s,i)=>s+Number(i.price_cents)*Number(i.qty),0);
     confirmBox('Salvar esta compra de '+cents(tot)+' em \u201cCompras\u201d e limpar a lista?',async()=>{
       try{ await DB.insert('purchases',{product:'Mercado '+fmtDate(today()),category:'Mercado',total_cents:tot,store:'',method:'\u00c0 vista',installments:1,installment_cents:tot,paid_installments:1,buy_date:today(),shared:true}); }catch(e){}
+      for(const it of c){ if(it.inv_id){ try{ await DB.update('inventory_items',it.inv_id,{status:'comprado',updated_by:UID}); }catch(e){} } }
       cartSave([]); toast('Compra salva em Compras!'); go('inventory'); }); };
 }
 
@@ -831,16 +862,31 @@ SCREENS.pets = async m => {
   }
   const p=pets.find(x=>x.id===PET_SEL);
   const care=await DB.list('pet_care',{eq:{pet_id:p.id},order:'created_at'});
+  let petInv=[]; try{ petInv=(await getAll('inventory_items')).filter(i=>i.pet_id===p.id); }catch(e){}
+  const stC={acabou:'late',baixo:'pend',comprado:'ok',disponivel:''};
+  const invPanel=`<div class="panel"><h3>\ud83e\uddfa Invent\u00e1rio do pet</h3>`+
+    (petInv.length?`<div class="list">`+petInv.map(i=>`<div class="s-card">
+      <div class="sc-title">${esc(i.name)}</div>
+      <div class="sc-tags"><span class="chip ${stC[i.status]||''}">${(INV_ST.find(x=>x.v===i.status)||{}).l||i.status}</span>${i.category?`<span class="chip">${esc(i.category)}</span>`:''}</div>
+      <div class="sc-foot">${i.qty} ${esc(i.unit)}${i.qty_min?' \u00b7 m\u00edn '+i.qty_min:''}${i.qty_buy?' \u00b7 comprar '+i.qty_buy:''}</div>
+      <div class="sc-actions">${i.status!=='comprado'?`<button class="btn small green" data-buyinv="${i.id}">Comprei</button>`:''}<button class="btn small" data-edinv="${i.id}">Editar</button><button class="btn small red" data-delinv="${i.id}">Excluir</button></div></div>`).join('')+`</div>`
+      :'<p class="subtitle">Nada ainda \u2014 ra\u00e7\u00e3o, areia, rem\u00e9dio, brinquedo\u2026</p>')+
+    `<button class="btn small primary" id="addinv" style="margin-top:10px">+ Item do pet</button></div>`;
   const grp={}; care.forEach(c=>(grp[c.kind]=grp[c.kind]||[]).push(c));
   m.innerHTML=head(p.name,p.info||p.species||'',`<button class="btn" id="back">\u2190 Voltar</button><button class="btn primary" id="addc">+ Cuidado</button><button class="btn" id="edit">Editar</button>`)+
     CARE.map(k=>{const list=grp[k.v]||[]; if(!list.length) return ''; return `<div class="panel"><h3>${esc(k.l)}</h3><div class="list">`+list.map(c=>`<div class="item"><div class="mn"><div class="nm">${esc(c.name)}</div><div class="mt">${esc(c.instructions||'')} ${c.frequency?'\u00b7 '+esc(c.frequency):''} ${c.start_date?'\u00b7 '+fmtDate(c.start_date):''}</div></div><button class="btn small red" data-dc="${c.id}">x</button></div>`).join('')+`</div></div>`;}).join('')+
     (care.length?'':emptyState('\ud83e\uddb4','Sem cuidados ainda','Adicione rem\u00e9dios, higiene, roupinhas e brinquedos.','Adicionar cuidado',()=>careForm(p)))+
+    invPanel+
     `<div class="panel"><button class="btn red" id="delp">Excluir pet</button></div>`;
   wireHead();
   $('#back').onclick=()=>{PET_SEL=null;go('pets');};
   $('#addc').onclick=()=>careForm(p); $('#edit').onclick=()=>petForm(p);
   $('#delp').onclick=()=>confirmBox('Excluir este pet e seus cuidados?',async()=>{await DB.remove('pets',p.id);PET_SEL=null;go('pets');});
   m.querySelectorAll('[data-dc]').forEach(b=>b.onclick=()=>confirmBox('Remover cuidado?',async()=>{await DB.remove('pet_care',b.dataset.dc);go('pets');}));
+  const ai=$('#addinv'); if(ai) ai.onclick=()=>invForm(null,{pet_id:p.id,ret:'pets'});
+  m.querySelectorAll('[data-edinv]').forEach(b=>b.onclick=()=>invForm(petInv.find(i=>i.id===b.dataset.edinv),{pet_id:p.id,ret:'pets'}));
+  m.querySelectorAll('[data-buyinv]').forEach(b=>b.onclick=async()=>{await DB.update('inventory_items',b.dataset.buyinv,{status:'comprado',updated_by:UID});go('pets');});
+  m.querySelectorAll('[data-delinv]').forEach(b=>b.onclick=()=>confirmBox('Excluir este item do invent\u00e1rio?',async()=>{await DB.remove('inventory_items',b.dataset.delinv);go('pets');}));
 };
 
 // ---------- CALEND\u00c1RIO E TAREFAS ----------
