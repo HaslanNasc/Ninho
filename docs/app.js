@@ -54,8 +54,8 @@ function openForm(title, fields, values, onSave){
     return `<input type="${f.type||'text'}" name="${f.name}" value="${esc(v)}" ${f.ph?`placeholder="${esc(f.ph)}"`:''} ${f.required?'required':''}>`;
   };
   const rows=[]; for(let i=0;i<fields.length;i++){ const f=fields[i];
-    const cell=`<label class="field"><label>${esc(f.label)}</label>${inp(f)}</label>`;
-    if(f.half){ const g=fields[i+1]; if(g&&g.half){ rows.push(`<div class="row">${cell}<label class="field"><label>${esc(g.label)}</label>${inp(g)}</label></div>`); i++; continue; } }
+    const cell=`<div class="field"><label>${esc(f.label)}</label>${inp(f)}</div>`;
+    if(f.half){ const g=fields[i+1]; if(g&&g.half){ rows.push(`<div class="row">${cell}<div class="field"><label>${esc(g.label)}</label>${inp(g)}</div></div>`); i++; continue; } }
     rows.push(cell);
   }
   const html=`<div class="modal-bg" id="modal"><div class="modal"><h3>${esc(title)}</h3><form id="mform">${rows.join('')}
@@ -124,6 +124,7 @@ const NAV = [
   {id:'finances',ico:'\ud83d\udcb0',label:'Minhas finan\u00e7as',grp:'Finan\u00e7as'},
   {id:'accounts',ico:'\ud83c\udfe6',label:'Contas e institui\u00e7\u00f5es',grp:'Finan\u00e7as'},
   {id:'debts',ico:'\ud83e\uddfe',label:'D\u00edvidas e pagamentos',grp:'Finan\u00e7as'},
+  {id:'bills',ico:'\ud83e\uddfe',label:'Contas fixas do m\u00eas',grp:'Finan\u00e7as'},
   {id:'goals',ico:'\ud83d\udc37',label:'Caixinhas e metas',grp:'Finan\u00e7as'},
   {id:'purchases',ico:'\ud83d\udecd\ufe0f',label:'Compras e recibos',grp:'Finan\u00e7as'},
   {id:'reform',ico:'\ud83d\udd28',label:'Reforma da casa',grp:'Casa'},
@@ -193,7 +194,7 @@ function authorLine(r){ const who=memberName(r.created_by||r.owner_id); const up
 
 
 // ---------- BARRA FIXA DO TOPO: Meu / Todos / Pesquisa ----------
-const LIST_SCOPE = {debts:'todos', purchases:'todos', accounts:'todos', goals:'todos', inventory:'todos', calendar:'todos', pets:'todos', reform:'todos'};
+const LIST_SCOPE = {bills:'todos', debts:'todos', purchases:'todos', accounts:'todos', goals:'todos', inventory:'todos', calendar:'todos', pets:'todos', reform:'todos'};
 const searchState = {};
 
 function scoped(rows, mod){ const sc = LIST_SCOPE[mod]||'todos';
@@ -253,6 +254,13 @@ SCREENS.dashboard = async m => {
   const devRest = pend.reduce((s,d)=>s+(Number(d.total_cents||0)-Number(d.paid_cents||0)),0);
   const soon = pend.filter(d=>d.due_date&&daysTo(d.due_date)!=null&&daysTo(d.due_date)<=7);
   const lowInv = inv.filter(i=>i.status==='baixo'||i.status==='acabou');
+  let fxBills=[], fxPays=[];
+  try{ [fxBills,fxPays]=await Promise.all([getAll('fixed_bills'),getAll('bill_payments')]); }catch(e){}
+  const curM=monthKey();
+  const fxRows=fxBills.filter(b=>billActive(b,curM)).map(b=>{ const paid=billPaidIn(fxPays,b.id,curM); return {...b,paid,rest:Math.max(0,Number(b.amount_cents||0)-paid),due:dueDateOf(b,curM)}; });
+  const fxPend=fxRows.filter(b=>b.rest>0).sort((a,b)=>String(a.due).localeCompare(String(b.due)));
+  const fxSoon=fxPend.filter(b=>daysTo(b.due)<=7);
+  const fxFalta=fxPend.reduce((s,b)=>s+b.rest,0);
   const nextEv = evs.filter(e=>e.status!=='concluida'&&e.date).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,4);
   // pizza por conta (saldo positivo)
   const _pc=(getComputedStyle(document.documentElement).getPropertyValue('--primary')||'#7c3aed').trim();
@@ -269,18 +277,21 @@ SCREENS.dashboard = async m => {
   <div class="stats">
     <div class="stat"><div class="k">Saldo pessoal</div><div class="v">${cents(saldo)}</div><div class="d">${mine.length} conta(s)</div></div>
     <div class="stat"><div class="k">D\u00edvidas a pagar</div><div class="v neg">${cents(devRest)}</div><div class="d">${pend.length} pendente(s)</div></div>
-    <div class="stat"><div class="k">Vencendo em 7 dias</div><div class="v">${soon.length}</div><div class="d">conta(s)</div></div>
-    <div class="stat"><div class="k">Faltando no mercado</div><div class="v">${lowInv.length}</div><div class="d">item(ns)</div></div>
+    <div class="stat"><div class="k">Vencendo em 7 dias</div><div class="v">${soon.length+fxSoon.length}</div><div class="d">conta(s)</div></div>
+    <div class="stat"><div class="k">Contas fixas do m\u00eas</div><div class="v neg">${cents(fxFalta)}</div><div class="d">${fxPend.length} em aberto</div></div>
   </div>
   <div class="grid2">
     <div class="panel"><h3>Distribui\u00e7\u00e3o do saldo</h3>${pie}</div>
     <div class="panel"><h3>Pr\u00f3ximos compromissos</h3>${nextEv.length?`<div class="list">`+nextEv.map(e=>`<div class="item"><div class="mn"><div class="nm">${esc(e.title)}</div><div class="mt">${fmtDate(e.date)} ${esc(e.time||'')} \u00b7 ${esc(e.category||'')}</div></div><span class="chip">${esc(e.status)}</span></div>`).join('')+`</div>`:emptyState('\ud83d\udcc5','Sem compromissos','Crie o primeiro no calend\u00e1rio.')}</div>
   </div>
+  <div class="panel"><h3>Contas fixas \u2014 ${esc(monthLabel(curM))}</h3>${fxRows.length?`<div class="list">`+fxPend.slice(0,3).map(b=>`<div class="item"><div class="mn"><div class="nm">${esc(b.name)}</div><div class="mt">vence ${fmtDate(b.due)}${b.category?' \u00b7 '+esc(b.category):''}</div></div><span class="amount neg">${cents(b.rest)}</span></div>`).join('')+`</div><button class="btn small pale" id="gobills" style="margin-top:10px">Ver todas</button>`
+    :emptyState('\ud83e\uddfe','Nenhuma conta fixa','Cadastre aluguel, internet e mensalidades.','Cadastrar',()=>{go('bills');})}</div>
   <div class="grid2">
     <div class="panel"><h3>Contas pr\u00f3ximas do vencimento</h3>${soon.length?`<div class="list">`+soon.map(d=>`<div class="item"><div class="mn"><div class="nm">${esc(d.description)}</div><div class="mt">vence ${fmtDate(d.due_date)} \u00b7 ${esc(d.creditor||'')}</div></div><span class="amount neg">${cents(Number(d.total_cents)-Number(d.paid_cents))}</span></div>`).join('')+`</div>`:emptyState('\u2705','Tudo em dia','Nenhuma conta vencendo nos pr\u00f3ximos 7 dias.')}</div>
     <div class="panel"><h3>Faltando no mercado</h3>${lowInv.length?`<div class="list">`+lowInv.map(i=>`<div class="item"><div class="mn"><div class="nm">${esc(i.name)}</div><div class="mt">tem ${i.qty} ${esc(i.unit)} \u00b7 m\u00ednimo ${i.qty_min}</div></div><span class="chip ${i.status==='acabou'?'late':'pend'}">${i.status==='acabou'?'Acabou':'Baixo'}</span></div>`).join('')+`</div>`:emptyState('\ud83e\uddfa','Mercado ok','Nada em falta agora.')}</div>
   </div>`;
   wireHead();
+  const gb=$('#gobills'); if(gb) gb.onclick=()=>go('bills');
 };
 
 // ---------- CONTAS E INSTITUI\u00c7\u00d5ES ----------
@@ -310,6 +321,11 @@ SCREENS.accounts = async m => {
 // ---------- MINHAS FINAN\u00c7AS (vis\u00e3o geral) ----------
 SCREENS.finances = async m => {
   const [accs,debts,goals] = await Promise.all([getAll('accounts'),getAll('debts'),getAll('goals')]);
+  let fxB=[], fxP=[];
+  try{ [fxB,fxP]=await Promise.all([getAll('fixed_bills'),getAll('bill_payments')]); }catch(e){}
+  const fxm=monthKey();
+  const fxOpen=fxB.filter(b=>billActive(b,fxm)).map(b=>({...b,rest:Math.max(0,Number(b.amount_cents||0)-billPaidIn(fxP,b.id,fxm))})).filter(b=>b.rest>0);
+  const fxFalta=fxOpen.reduce((s,b)=>s+b.rest,0);
   const mine=accs.filter(a=>a.owner_id===UID);
   const saldo=mine.reduce((s,a)=>s+(a.is_credit?0:Number(a.balance_cents)),0);
   const dividas=debts.filter(d=>d.owner_id===UID&&d.status!=='paga').reduce((s,d)=>s+(Number(d.total_cents)-Number(d.paid_cents)),0);
@@ -318,9 +334,12 @@ SCREENS.finances = async m => {
   `<div class="stats"><div class="stat"><div class="k">Saldo total</div><div class="v pos">${cents(saldo)}</div></div>
    <div class="stat"><div class="k">D\u00edvidas</div><div class="v neg">${cents(dividas)}</div></div>
    <div class="stat"><div class="k">Guardado em caixinhas</div><div class="v">${cents(guardado)}</div></div>
-   <div class="stat"><div class="k">Patrim\u00f4nio l\u00edquido</div><div class="v">${cents(saldo-dividas)}</div></div></div>
-   <div class="panel"><h3>Minhas contas</h3>${mine.length?`<div class="list">`+mine.map(a=>`<div class="item"><div class="mn"><div class="nm">${esc(a.name)}</div><div class="mt">${esc(a.institution||'')}</div></div><span class="amount ${a.is_credit?'neg':'pos'}">${cents(a.balance_cents)}</span></div>`).join('')+`</div>`:'<p class="subtitle">Nenhuma conta cadastrada.</p>'}</div>`;
+   <div class="stat"><div class="k">Patrim\u00f4nio l\u00edquido</div><div class="v">${cents(saldo-dividas)}</div></div>
+   <div class="stat"><div class="k">Contas fixas do m\u00eas</div><div class="v neg">${cents(fxFalta)}</div><div class="d">${fxOpen.length} em aberto</div></div></div>
+   <div class="panel"><h3>Minhas contas</h3>${mine.length?`<div class="list">`+mine.map(a=>`<div class="item"><div class="mn"><div class="nm">${esc(a.name)}</div><div class="mt">${esc(a.institution||'')}</div></div><span class="amount ${a.is_credit?'neg':'pos'}">${cents(a.balance_cents)}</span></div>`).join('')+`</div>`:'<p class="subtitle">Nenhuma conta cadastrada.</p>'}</div>
+   <div class="panel"><h3>Contas fixas \u2014 ${esc(monthLabel(fxm))}</h3>${fxOpen.length?`<div class="list">`+fxOpen.map(b=>`<div class="item"><div class="mn"><div class="nm">${esc(b.name)}</div><div class="mt">vence ${fmtDate(dueDateOf(b,fxm))}</div></div><span class="amount neg">${cents(b.rest)}</span></div>`).join('')+`</div>`:'<p class="subtitle">Tudo pago neste m\u00eas. \ud83c\udf89</p>'}<button class="btn small pale" id="gb2" style="margin-top:10px">Abrir contas fixas</button></div>`;
   wireHead();
+  const g2=$('#gb2'); if(g2) g2.onclick=()=>go('bills');
 };
 
 // ---------- D\u00cdVIDAS E PAGAMENTOS PARCIAIS ----------
@@ -405,6 +424,136 @@ SCREENS.debts = async m => {
   m.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>debtReceipt(debts.find(d=>d.id===b.dataset.r),pays));
   m.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>debtForm(debts.find(d=>d.id===b.dataset.ed)));
   m.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>confirmBox('Excluir esta d\u00edvida e seus pagamentos?',async()=>{await DB.remove('debts',b.dataset.del);go('debts');}));
+};
+
+// ---------- CONTAS FIXAS (mensalidades) ----------
+let BILL_MONTH=null;
+const BILL_CATS=['Moradia','\u00c1gua/Luz','Internet/Telefone','Streaming','Educa\u00e7\u00e3o','Sa\u00fade','Pets','Transporte','Outros'];
+const BILL_MONTHS=[{v:'0',l:'Todo m\u00eas (sem fim)'},{v:'1',l:'1 m\u00eas'},{v:'3',l:'3 meses'},{v:'6',l:'6 meses'},{v:'12',l:'12 meses'},{v:'24',l:'24 meses'}];
+
+function monthKey(d){ d=d||new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+function monthShift(k,n){ const p=k.split('-').map(Number); const d=new Date(p[0],p[1]-1+n,1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+function monthDiff(a,b){ const x=a.split('-').map(Number), y=b.split('-').map(Number); return (y[0]-x[0])*12+(y[1]-x[1]); }
+function monthLabel(k){ const p=k.split('-').map(Number); const s=new Date(p[0],p[1]-1,1).toLocaleDateString('pt-BR',{month:'long',year:'numeric'}); return s.charAt(0).toUpperCase()+s.slice(1); }
+function dueDateOf(b,month){ const p=month.split('-').map(Number); const last=new Date(p[0],p[1],0).getDate(); const day=Math.min(Math.max(1,Number(b.due_day)||1),last); return month+'-'+String(day).padStart(2,'0'); }
+function billActive(b,month){
+  if(b.active===false) return false;
+  const start=(b.start_month||month).slice(0,7);
+  const diff=monthDiff(start,month);
+  if(diff<0) return false;
+  const n=Number(b.months_total)||0;
+  if(n>0 && diff>=n) return false;
+  return true;
+}
+function billPaidIn(pays,id,month){ return pays.filter(p=>p.fixed_bill_id===id&&(p.month||'').slice(0,7)===month).reduce((s,p)=>s+Number(p.amount_cents||0),0); }
+
+function billForm(row){
+  openForm(row?'Editar conta fixa':'Nova conta fixa',[
+    {name:'name',label:'Nome da conta (ex: Netflix, Aluguel)',required:true},
+    {name:'amount_cents',label:'Valor mensal (R$)',money:true,required:true,half:true},
+    {name:'due_day',label:'Dia do vencimento',type:'number',num:true,def:10,half:true},
+    {name:'category',label:'Categoria',type:'select',options:BILL_CATS,half:true},
+    {name:'months_total',label:'Por quanto tempo',type:'select',options:BILL_MONTHS,half:true},
+    {name:'start_month',label:'Come\u00e7a em',type:'month',def:BILL_MONTH||monthKey()},
+    {name:'notes',label:'Observa\u00e7\u00e3o',type:'textarea'},
+    sharedField(row?row.shared:true)],
+    row?{...row,amount_cents:(Number(row.amount_cents||0)/100).toString().replace('.',','),months_total:String(row.months_total||0)}:{start_month:BILL_MONTH||monthKey(),due_day:10,category:'Moradia',months_total:'0'},
+    async out=>{
+      out.amount_cents=Number(out.amount_cents)||0;
+      out.due_day=Math.min(31,Math.max(1,Number(out.due_day)||1));
+      out.months_total=Number(out.months_total)||0;
+      out.start_month=(out.start_month||monthKey()).slice(0,7);
+      if(row) await DB.update('fixed_bills',row.id,out);
+      else { out.active=true; await DB.insert('fixed_bills',out); }
+      go('bills');
+    });
+}
+
+async function payBill(b,month){
+  const accs=(await getAll('accounts')).filter(a=>!a.is_credit);
+  const accOpts=[{v:'',l:'N\u00e3o descontar de conta'}].concat(accs.map(a=>({v:a.id,l:a.name+' ('+cents(a.balance_cents)+')'})));
+  const pays=(CACHE['bill_payments']||[]);
+  const paid=billPaidIn(pays,b.id,month);
+  const falta=Math.max(0,Number(b.amount_cents)-paid);
+  openForm('Pagar \u2014 '+b.name+' \u00b7 '+monthLabel(month),[
+    {name:'amount_cents',label:'Valor pago (R$)',money:true,required:true,def:(falta/100).toString().replace('.',','),half:true},
+    {name:'paid_at',label:'Data do pagamento',type:'date',def:today(),half:true},
+    {name:'account_id',label:'Pagar com qual conta/saldo',type:'select',options:accOpts},
+    {name:'method',label:'Forma de pagamento',type:'select',options:['Pix','D\u00e9bito','Cr\u00e9dito','Dinheiro','Boleto'],half:true},
+    {name:'note',label:'Observa\u00e7\u00e3o'}],{},
+    async out=>{
+      let amt=Number(out.amount_cents)||0;
+      if(amt<=0){ toast('Informe um valor maior que zero.','err'); return; }
+      if(falta>0&&amt>falta){ amt=falta; }
+      const acc=accs.find(a=>a.id===out.account_id);
+      await DB.insert('bill_payments',{fixed_bill_id:b.id,month:month,amount_cents:amt,paid_at:out.paid_at||today(),method:(out.method||'')+(acc?' \u00b7 '+acc.name:''),note:out.note||'',account_id:out.account_id||null,shared:b.shared!==false,payer_id:UID});
+      if(acc) await DB.update('accounts',acc.id,{balance_cents:Number(acc.balance_cents)-amt});
+      delete CACHE['bill_payments'];
+      go('bills'); toast('Conta paga! Ela volta no pr\u00f3ximo m\u00eas.');
+    });
+}
+
+SCREENS.bills = async m => {
+  if(!BILL_MONTH) BILL_MONTH=monthKey();
+  let bills=[],pays=[];
+  try{ [bills,pays]=await Promise.all([getAll('fixed_bills'),getAll('bill_payments')]); }
+  catch(e){
+    m.innerHTML=head('Contas fixas','Mensalidades que se repetem todo m\u00eas.')+
+      `<div class="banner err">Falta criar as tabelas no banco (s\u00f3 uma vez). Rode o script <b>contas-fixas.sql</b> no SQL Editor do Supabase e recarregue o app.</div>`;
+    wireHead(); return;
+  }
+  const rows=bills.filter(b=>billActive(b,BILL_MONTH)).map(b=>{
+    const paid=billPaidIn(pays,b.id,BILL_MONTH);
+    const total=Number(b.amount_cents)||0;
+    const rest=Math.max(0,total-paid);
+    const due=dueDateOf(b,BILL_MONTH);
+    const late=rest>0&&daysTo(due)<0;
+    const st=rest<=0?'paga':(paid>0?'parcial':(late?'vencida':'pendente'));
+    return {...b,paid,rest,total,due,late,st};
+  }).sort((a,b)=>String(a.due).localeCompare(String(b.due)));
+  const scopedRows=scoped(rows,'bills');
+  const totMes=rows.reduce((s,r)=>s+r.total,0);
+  const totPago=rows.reduce((s,r)=>s+Math.min(r.paid,r.total),0);
+  const totFalta=rows.reduce((s,r)=>s+r.rest,0);
+  const nPend=rows.filter(r=>r.rest>0).length;
+  const stChip={paga:'ok',parcial:'pend',pendente:'',vencida:'late'};
+  const stLabel={paga:'paga',parcial:'parcial',pendente:'pendente',vencida:'vencida'};
+  m.innerHTML=head('Contas fixas','Mensalidades do m\u00eas \u2014 pague e ela volta no m\u00eas seguinte.',
+      `<button class="btn primary" id="add">+ Nova conta fixa</button>`)+`
+    <div class="panel monthnav"><button class="btn small" id="prev">\u25c0</button>
+      <div style="text-align:center;flex:1"><div class="mk">M\u00eas</div><div class="mnlabel">${esc(monthLabel(BILL_MONTH))}</div></div>
+      <button class="btn small" id="next">\u25b6</button></div>
+    <div class="stats">
+      <div class="stat"><div class="k">Total do m\u00eas</div><div class="v">${cents(totMes)}</div></div>
+      <div class="stat"><div class="k">J\u00e1 paguei</div><div class="v pos">${cents(totPago)}</div></div>
+      <div class="stat"><div class="k">Falta pagar</div><div class="v ${totFalta>0?'neg':'pos'}">${cents(totFalta)}</div></div>
+      <div class="stat"><div class="k">Pendentes</div><div class="v">${nPend}</div></div>
+    </div>`+
+    toolbar('bills','Pesquisar conta fixa\u2026')+
+    (scopedRows.length?`<div class="list">`+scopedRows.map(b=>{
+      const pc=b.total>0?Math.min(100,Math.round(Math.min(b.paid,b.total)/b.total*100)):0;
+      return `<div class="s-card" data-nm="${esc((b.name||'').toLowerCase())}"><div class="sc-top">
+        <div class="sc-title">${esc(b.name)}</div>
+        <div class="sc-amount ${b.rest>0?'neg':'pos'}">${cents(b.rest>0?b.rest:b.total)}</div></div>
+        <div class="sc-tags"><span class="chip ${stChip[b.st]||''}">${stLabel[b.st]}</span>${privChip(b)}${b.category?`<span class="chip">${esc(b.category)}</span>`:''}</div>
+        <div class="sc-bar"><div class="sc-bar-l"><span>Pago ${cents(Math.min(b.paid,b.total))} de ${cents(b.total)}</span><span>${pc}%</span></div><div class="progress"><i style="width:${pc}%"></i></div></div>
+        <div class="sc-meta">
+          <div><span class="mk">Vencimento</span><span class="mv ${b.late?'late':''}">${fmtDate(b.due)}</span></div>
+          <div><span class="mk">Falta</span><span class="mv ${b.rest>0?'neg':'pos'}">${cents(b.rest)}</span></div>
+          <div><span class="mk">Meses</span><span class="mv">${b.months_total>0?((monthDiff((b.start_month||BILL_MONTH).slice(0,7),BILL_MONTH)+1)+'/'+b.months_total):'sem fim'}</span></div>
+        </div>
+        <div class="sc-actions">${b.rest>0?`<button class="btn small green" data-pay="${b.id}">Paguei</button>`:''}<button class="btn small" data-ed="${b.id}">Editar</button><button class="btn small pale" data-stop="${b.id}">Encerrar</button><button class="btn small red" data-del="${b.id}">Excluir</button></div>
+      </div>`;}).join('')+`</div>`+noResults('bills')
+      :emptyState('\ud83e\uddfe','Nenhuma conta fixa','Cadastre aluguel, internet, streaming e mensalidades.','Adicionar conta fixa',()=>billForm()));
+  wireHead();
+  const ab=$('#add'); if(ab) ab.onclick=()=>billForm();
+  $('#prev').onclick=()=>{ BILL_MONTH=monthShift(BILL_MONTH,-1); go('bills'); };
+  $('#next').onclick=()=>{ BILL_MONTH=monthShift(BILL_MONTH,1); go('bills'); };
+  wireToolbar('bills',m,{onScope:()=>go('bills')});
+  m.querySelectorAll('[data-pay]').forEach(x=>x.onclick=()=>payBill(bills.find(b=>b.id===x.dataset.pay),BILL_MONTH));
+  m.querySelectorAll('[data-ed]').forEach(x=>x.onclick=()=>billForm(bills.find(b=>b.id===x.dataset.ed)));
+  m.querySelectorAll('[data-stop]').forEach(x=>x.onclick=()=>confirmBox('Encerrar esta conta? Ela para de aparecer nos pr\u00f3ximos meses (o hist\u00f3rico fica).',async()=>{await DB.update('fixed_bills',x.dataset.stop,{active:false}); go('bills');}));
+  m.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>confirmBox('Excluir esta conta fixa? Os pagamentos j\u00e1 feitos ficam no hist\u00f3rico.',async()=>{await DB.remove('fixed_bills',x.dataset.del); go('bills');}));
 };
 
 // ---------- CAIXINHAS / METAS ----------

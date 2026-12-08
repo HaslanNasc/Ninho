@@ -102,7 +102,7 @@ h1,h2,h3{margin:0}
 .progress>i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),var(--primary2));border-radius:20px;transition:width .3s}
 
 /* ---------- Estatísticas ---------- */
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:11px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:11px;margin-bottom:14px}
 .stat{background:var(--cream);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-sm);padding:13px 15px}
 .stat .k{margin-bottom:4px}
 .stat .v{font-size:18px;font-weight:800;letter-spacing:-.4px}
@@ -302,7 +302,7 @@ main{padding:22px clamp(14px,3vw,34px) 96px;min-width:0;max-width:1400px;width:1
 .hero p{margin:0;color:var(--heroink)}
 .pets{font-size:34px;white-space:nowrap}
 
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
 .stat,.panel,.card{background:var(--cream);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
 .stat{padding:16px 17px;border-top:3px solid var(--primary)}
 .stats .stat:nth-child(2){border-top-color:var(--blue)}
@@ -529,7 +529,7 @@ h1,h2,h3{margin:0}
 .progress>i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),var(--primary2));border-radius:20px;transition:width .3s}
 
 /* ---------- Estatísticas ---------- */
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:11px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:11px;margin-bottom:14px}
 .stat{background:var(--cream);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-sm);padding:13px 15px}
 .stat .k{margin-bottom:4px}
 .stat .v{font-size:18px;font-weight:800;letter-spacing:-.4px}
@@ -649,3 +649,21 @@ html[data-theme="preto"] .auth-wrap{background:linear-gradient(160deg,#1b1d2b,#1
 .sc-foot{margin-top:12px;font-size:12px;color:var(--muted)}
 .sc-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
 
+
+/* ---------- Contas fixas: seletor de mês ---------- */
+.monthnav{display:flex;align-items:center;gap:10px;padding:12px 14px}
+.monthnav .btn.small{min-width:42px;justify-content:center}
+.mnlabel{font-weight:800;font-size:15.5px;letter-spacing:-.3px;color:var(--brown);margin-top:1px}
+.sc-meta .mv.late{color:var(--red)}
+@media(max-width:520px){
+  .monthnav{padding:10px 12px}
+  .mnlabel{font-size:14px}
+}
+
+/* ---------- Formulários: garantir rótulo em cima e campo inteiro ---------- */
+.modal .field{display:flex;flex-direction:column;gap:5px;margin:0 0 12px;min-width:0}
+.modal .field>label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:0;text-align:left}
+.modal .field input,.modal .field select,.modal .field textarea{width:100%;min-width:0;text-align:left}
+.modal .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0}
+.modal .row .field{margin:0 0 12px}
+@media(max-width:520px){.modal .row{grid-template-columns:1fr}.modal .row .field{margin:0 0 12px}}
