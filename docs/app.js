@@ -901,6 +901,7 @@ function evForm(row){ openForm(row?'Editar compromisso':'Novo compromisso/tarefa
   async out=>{ if(row) await DB.update('events',row.id,out); else { out.status='pendente'; await DB.insert('events',out);} go('calendar'); }); }
 let EV_TAB='pendentes';
 SCREENS.calendar = async m => {
+  if(EV_TAB==='tasks') return renderTasks(m);
   const evs=await getAll('events');
   const now=today();
   const tabs={pendentes:e=>e.status==='pendente',concluidos:e=>e.status==='concluida',todos:()=>true};
@@ -908,7 +909,7 @@ SCREENS.calendar = async m => {
   const catIco={pessoal:'\ud83d\udc64',casa:'\ud83c\udfe0',reforma:'\ud83d\udd28',pets:'\ud83d\udc3e',externo:'\ud83d\udccd'};
   m.innerHTML=head('Calend\u00e1rio e tarefas','Compromissos e tarefas \u2014 mais pr\u00f3ximos primeiro.',
     `<button class="btn primary" id="add">+ Novo</button>`)+
-    `<div class="filters">${['pendentes','concluidos','todos'].map(t=>`<button class="btn ${t===EV_TAB?'primary':''}" data-tab="${t}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>`+
+    `<div class="filters">${['pendentes','concluidos','todos','tasks'].map(t=>`<button class="btn ${t===EV_TAB?'primary':''}" data-tab="${t}">${t==='tasks'?'Tasks':t==='concluidos'?'Concluídos':t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>`+
     (list.length?`<div class="list">`+list.map(e=>{const late=e.status==='pendente'&&e.date&&e.date<now; return `<div class="item"><div class="mn"><div class="nm">${catIco[e.category]||'\ud83d\udcc5'} ${esc(e.title)} ${late?'<span class="chip late">atrasada</span>':''} ${privChip(e)}</div>
       <div class="mt">${fmtDate(e.date)} ${esc(e.time||'')} ${e.place?'\u00b7 '+esc(e.place):''} \u00b7 por ${esc(memberName(e.created_by||e.owner_id))}</div></div>
       <div class="rt"><div class="rowbtns">${e.status!=='concluida'?`<button class="btn small green" data-ok="${e.id}">Concluir</button>`:`<button class="btn small" data-reopen="${e.id}">Reabrir</button>`}<button class="btn small" data-ed="${e.id}">Editar</button><button class="btn small red" data-del="${e.id}">x</button></div></div></div>`;}).join('')+`</div>`
@@ -920,6 +921,79 @@ SCREENS.calendar = async m => {
   m.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>evForm(evs.find(e=>e.id===b.dataset.ed)));
   m.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>confirmBox('Excluir este compromisso?',async()=>{await DB.remove('events',b.dataset.del);go('calendar');}));
 };
+
+// Tasks: separadas dos compromissos da Agenda.
+let TASK_FILTER='pendentes';
+async function taskEditor(task){
+  const items=task?(await DB.list('task_items',{eq:{task_id:task.id},order:'created_at'})):[];
+  let draft=items.map(i=>({...i}));
+  const isOwner=!task||task.created_by===UID;
+  const members=Object.entries(MEMBERS).map(([id,m])=>`<option value="${esc(id)}" ${task&&task.assignee_id===id?'selected':''}>${esc(m.display_name||'Membro')}</option>`).join('');
+  const html=`<div class="modal-bg" id="modal"><div class="modal"><h3>${task?'Editar task':'Nova task'}</h3><form id="taskform">
+    <div class="field"><label>Título (opcional)</label><input name="title" value="${esc(task&&task.title||'')}" maxlength="200"></div>
+    <div class="field"><label>Descrição (opcional)</label><textarea name="description" rows="3">${esc(task&&task.description||'')}</textarea></div>
+    <div class="field"><label>Checklist (opcional)</label><div id="taskdraft"></div><div class="rowbtns"><input id="newtaskitem" placeholder="Novo item" maxlength="300"><button type="button" class="btn small pale" id="addtaskitem">Adicionar item</button></div></div>
+    <div class="field"><label>Data limite (opcional)</label><input type="date" name="deadline" value="${esc(task&&task.deadline||'')}"></div>
+    <div class="field"><label>Responsável (opcional)</label><select name="assignee_id" ${isOwner?'':'disabled'}><option value="">Sem responsável</option>${members}</select></div>
+    <div class="field"><label>Visibilidade</label><select name="shared" ${isOwner?'':'disabled'}><option value="false" ${!task||!task.shared?'selected':''}>Particular</option><option value="true" ${task&&task.shared?'selected':''}>Compartilhada com a casa</option></select></div>
+    <p class="subtitle">O prazo não cria um compromisso. Concluir o card não marca os itens restantes.</p>
+    <div class="modal-actions">${task?'<button type="button" class="btn red" id="deletetask">Excluir task</button>':''}<button type="button" class="btn" id="canceltask">Cancelar</button><button class="btn primary" type="submit">Salvar alterações</button></div><div id="taskerror" role="alert"></div>
+    </form></div></div>`;
+  document.body.insertAdjacentHTML('beforeend',html);
+  function renderDraft(){
+    $('#taskdraft').innerHTML=draft.map((i,n)=>`<div class="field" style="margin-bottom:8px"><div class="rowbtns" style="display:flex;flex-wrap:nowrap;align-items:center"><input style="width:18px;min-width:18px;flex:0 0 18px;padding:0" type="checkbox" data-check="${n}" ${i.completed?'checked':''} aria-label="Concluir item"><input data-text="${n}" value="${esc(i.text)}" maxlength="300" aria-label="Texto do item" style="flex:1;min-width:0"><button type="button" class="btn small red" data-remove="${n}" aria-label="Remover item">×</button></div>${i.completed_by?`<span class="subtitle">Concluído por ${esc(memberName(i.completed_by))}</span>`:''}</div>`).join('');
+    $('#taskdraft').querySelectorAll('[data-check]').forEach(e=>e.onchange=()=>{const i=draft[Number(e.dataset.check)];i.completed=e.checked;i.completed_by=e.checked?UID:null;i.completed_at=e.checked?new Date().toISOString():null;});
+    $('#taskdraft').querySelectorAll('[data-text]').forEach(e=>e.oninput=()=>draft[Number(e.dataset.text)].text=e.value);
+    $('#taskdraft').querySelectorAll('[data-remove]').forEach(e=>e.onclick=()=>{draft.splice(Number(e.dataset.remove),1);renderDraft();});
+  }
+  renderDraft();
+  const add=()=>{const t=$('#newtaskitem').value.trim();if(!t)return;draft.push({text:t,completed:false});$('#newtaskitem').value='';renderDraft();};
+  $('#addtaskitem').onclick=add;
+  $('#newtaskitem').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add();}};
+  $('#canceltask').onclick=closeModal;
+  $('#modal').onclick=e=>{if(e.target.id==='modal')closeModal();};
+  if(task) $('#deletetask').onclick=async()=>{if(!window.confirm('Excluir esta task e seus itens?'))return;try{for(const i of items)await DB.remove('task_items',i.id);await DB.remove('tasks',task.id);closeModal();go('calendar');}catch(e){$('#taskerror').textContent=e.message||'Não foi possível excluir.';}};
+  $('#taskform').onsubmit=async e=>{
+    e.preventDefault();const btn=e.target.querySelector('button[type=submit]');btn.disabled=true;$('#taskerror').textContent='';
+    try{
+      const fd=new FormData(e.target);const patch={title:String(fd.get('title')||'').trim(),description:String(fd.get('description')||'').trim(),deadline:fd.get('deadline')||null};
+      if(isOwner){patch.shared=fd.get('shared')==='true';patch.assignee_id=fd.get('assignee_id')||null;}
+      const saved=task?await DB.update('tasks',task.id,patch):await DB.insert('tasks',{...patch,created_by:UID,completed:false});
+      if(!saved)throw new Error('A task não foi salva. Confira sua permissão.');
+      // Mantém IDs no formulário: se houver falha, tentar de novo não duplica a task.
+      task=saved;
+      for(const i of items){if(!draft.some(d=>d.id===i.id&&d.text.trim()))await DB.remove('task_items',i.id);}
+      for(const i of draft){if(!i.text.trim())continue;const p={text:i.text.trim(),completed:!!i.completed,completed_by:i.completed_by||null,completed_at:i.completed_at||null};
+        if(i.id)await DB.update('task_items',i.id,p);else{const created=await DB.insert('task_items',{...p,task_id:saved.id,created_by:UID});i.id=created.id;}}
+      closeModal();go('calendar');
+    }catch(err){$('#taskerror').textContent=err.message||'Não foi possível salvar. Tente novamente.';btn.disabled=false;}
+  };
+}
+async function renderTasks(m){
+  let tasks,items;
+  try{[tasks,items]=await Promise.all([getAll('tasks'),getAll('task_items')]);}
+  catch(e){m.innerHTML=head('Agenda — Tasks','Tarefas sem obrigação de data.')+'<div class="banner err">Execute o arquivo AGENDA-TASKS.sql no Supabase antes de usar Tasks.</div><button class="btn" id="backagenda">Voltar à Agenda</button>';wireHead();$('#backagenda').onclick=()=>{EV_TAB='pendentes';go('calendar');};return;}
+  const pending=tasks.filter(t=>!t.completed).length;
+  const visible=tasks.filter(t=>TASK_FILTER==='todos'||(TASK_FILTER==='concluidos'?t.completed:!t.completed));
+  m.innerHTML=head('Agenda — Tasks','Tarefas independentes dos compromissos.', '<button class="btn primary" id="newtask">+ Nova task</button>')+
+    `<div class="filters">${['pendentes','concluidos','todos','tasks'].map(t=>`<button class="btn ${t==='tasks'?'primary':''}" data-agendatab="${t}">${t==='tasks'?'Tasks':t==='concluidos'?'Concluídos':t==='pendentes'?'Pendentes':'Todos'}</button>`).join('')}</div>`+
+    `<div class="panel"><h3>Minhas tarefas</h3><p class="subtitle">${pending} pendente(s) visíveis para você</p><div class="filters" style="margin-top:10px">${['pendentes','concluidos','todos'].map(t=>`<button class="btn small ${t===TASK_FILTER?'primary':'pale'}" data-taskfilter="${t}">${t==='concluidos'?'Concluídas':t==='pendentes'?'Pendentes':'Todas'}</button>`).join('')}</div></div>`+
+    (visible.length?'<div class="list">'+visible.map(t=>{const its=items.filter(i=>i.task_id===t.id).sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))),done=its.filter(i=>i.completed).length;return `<div class="s-card" data-taskcard="${t.id}" tabindex="0" role="button" aria-label="Editar ${esc(t.title||'Task sem título')}">
+      <div class="sc-title">${esc(t.title||'Task sem título')}</div><div class="sc-tags">${privChip(t)}<span class="chip ${t.completed?'ok':t.deadline&&t.deadline<today()?'late':'pend'}">${t.completed?'Concluída':'Pendente'}</span></div>
+      ${t.description?`<p class="subtitle" style="white-space:pre-wrap">${esc(t.description)}</p>`:''}
+      <div class="sc-foot">${its.length?its.length+' itens':'Tarefa única'} • ${t.deadline?'Prazo: '+fmtDate(t.deadline):'Sem prazo definido'}</div>
+      ${its.map(i=>`<label style="display:flex;align-items:start;gap:8px;margin-top:10px"><input type="checkbox" data-taskcheck="${i.id}" ${i.completed?'checked':''}><span>${esc(i.text)}<small style="display:block;color:var(--muted)">Criado por ${esc(memberName(i.created_by))}${i.completed?' • Concluído por '+esc(memberName(i.completed_by)):''}</small></span></label>`).join('')}
+      ${its.length?`<div class="sc-foot">${done} de ${its.length} concluídos</div><div class="progress" style="margin-top:6px"><i style="width:${Math.round(done/its.length*100)}%"></i></div>`:''}
+      <div class="sc-foot">Criada por ${esc(memberName(t.created_by))}${t.assignee_id?' • Responsável: '+esc(memberName(t.assignee_id)):''}${t.completed_by?' • Card concluído por '+esc(memberName(t.completed_by)):''}</div>
+      <div class="sc-actions"><button class="btn small ${t.completed?'':'green'}" data-taskdone="${t.id}">${t.completed?'Reabrir card':'Concluir card'}</button><button class="btn small" data-taskedit="${t.id}">Editar</button></div></div>`;}).join('')+'</div>':'<div class="panel empty">Nenhuma task neste filtro. Crie uma tarefa única ou com checklist.</div>');
+  wireHead();$('#newtask').onclick=()=>taskEditor();
+  m.querySelectorAll('[data-agendatab]').forEach(e=>e.onclick=()=>{EV_TAB=e.dataset.agendatab;go('calendar');});
+  m.querySelectorAll('[data-taskfilter]').forEach(e=>e.onclick=()=>{TASK_FILTER=e.dataset.taskfilter;go('calendar');});
+  m.querySelectorAll('[data-taskcard]').forEach(e=>{e.onclick=x=>{if(x.target.closest('input,label,button'))return;taskEditor(tasks.find(t=>t.id===e.dataset.taskcard));};e.onkeydown=x=>{if(x.target===e&&(x.key==='Enter'||x.key===' ')){x.preventDefault();taskEditor(tasks.find(t=>t.id===e.dataset.taskcard));}};});
+  m.querySelectorAll('[data-taskedit]').forEach(e=>e.onclick=()=>taskEditor(tasks.find(t=>t.id===e.dataset.taskedit)));
+  m.querySelectorAll('[data-taskdone]').forEach(e=>e.onclick=async()=>{e.disabled=true;const t=tasks.find(t=>t.id===e.dataset.taskdone);try{await DB.update('tasks',t.id,{completed:!t.completed,completed_by:!t.completed?UID:null,completed_at:!t.completed?new Date().toISOString():null});go('calendar');}catch(err){toast(err.message,'err');e.disabled=false;}});
+  m.querySelectorAll('[data-taskcheck]').forEach(e=>e.onchange=async()=>{e.disabled=true;try{await DB.update('task_items',e.dataset.taskcheck,{completed:e.checked,completed_by:e.checked?UID:null,completed_at:e.checked?new Date().toISOString():null});go('calendar');}catch(err){toast(err.message,'err');e.checked=!e.checked;e.disabled=false;}});
+}
 
 // ---------- RELAT\u00d3RIOS / EXPORTA\u00c7\u00c3O ----------
 SCREENS.reports = async m => {

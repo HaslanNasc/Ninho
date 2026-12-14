@@ -73,7 +73,7 @@
         const {data,error}=await sb.from(table).update(patch).eq('id',id).select().maybeSingle(); if(error) throw error; return data; },
       async remove(table,id){ const {error}=await sb.from(table).delete().eq('id',id); if(error) throw error; },
       subscribe(cb){ const ch=sb.channel('ninho-sync');
-        ['accounts','debts','goals','payments','inventory_items','reforms','reform_items','events','pets','pet_care','purchases']
+        ['tasks','task_items','accounts','debts','goals','payments','inventory_items','reforms','reform_items','events','pets','pet_care','purchases']
           .forEach(t=>ch.on('postgres_changes',{event:'*',schema:'public',table:t},()=>cb(t)));
         ch.subscribe(); return ()=>sb.removeChannel(ch); },
       async upload(file){ const u=await this.currentUser();
